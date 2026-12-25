@@ -41,6 +41,10 @@
 // standby after 30 minutes
 #define STANDBY_TIMEOUT 1800000
 
+// maximum age of the last valid temperature reading (in ms), the heater
+// stays off as long as there is no reading younger than this
+#define SENSOR_TIMEOUT  1000
+
 // declare webserver instance
 ESP8266WebServer server(80);
 
@@ -71,6 +75,10 @@ int current_history_index = 0;
 // loop control timestamps
 unsigned long measure_time = 0;
 unsigned long next_action_time = 0;
+
+// sensor watchdog - timestamp of the last valid temp reading
+unsigned long last_valid_temp_time = 0;
+bool hasFreshTemp = false;
 
 // *********
 // * SETUP *
@@ -252,18 +260,48 @@ void loop() {
     } else {
       // get temperature
       global_current_temp = ptThermo.temperature(PT1000_RNOM, PT1000_RREF);
-  
-      // save value in "ring buffer"
-      temp_history[current_history_index] = global_current_temp;
-      current_history_index = current_history_index + 1;
-      current_history_index = current_history_index % 5;
-      
+
+      if (hasFreshTemp) {
+        // save value in "ring buffer"
+        temp_history[current_history_index] = global_current_temp;
+        current_history_index = current_history_index + 1;
+        current_history_index = current_history_index % 5;
+      } else {
+        // first reading after boot or a sensor outage, the old history
+        // would give a wrong incline, so restart it with the current value
+        for (int i = 0; i < 5; i++) {
+          temp_history[i] = global_current_temp;
+        }
+      }
+
+      last_valid_temp_time = millis();
+      hasFreshTemp = true;
+
       Serial.println(String(global_current_temp));
     }
 
     measure_time = millis() + 75;
   }
-  
+
+  // ***************
+  // SENSOR WATCHDOG - never heat without a recent valid temperature
+  // ***************
+  // a single ignored fault (e.g. under/over voltage when the pump switches)
+  // only skips one reading, but if the readings stay away, the control and
+  // the overheating protection would work with an outdated temperature
+  if (hasFreshTemp && millis() - last_valid_temp_time > SENSOR_TIMEOUT) {
+    hasFreshTemp = false;
+
+    Serial.println("No valid temperature reading, heater locked.");
+
+    if (isHeating) {
+      isHeating = false;
+      digitalWrite(relayPin, LOW);
+
+      next_action_time = millis() + 5000;
+    }
+  }
+
   // **********************
   // OVERHEATING PROTECTION - don't heat past target temp + 3°C or 130°C
   // **********************
@@ -287,7 +325,7 @@ void loop() {
   // *******
   // CONTROL
   // *******
-  if (millis() > next_action_time) {
+  if (hasFreshTemp && millis() > next_action_time) {
     // get temp incline from buffer
     float oldest_history_value, latest_history_value; 
 
