@@ -4,7 +4,7 @@ An ESP8266 / Arduino based "PID" controller for your coffee machine controlled v
 
 ![CoffeePID Homescreen](images/CoffeePID_Homescreen.png)
 
-Besides a really precise temperature control CoffeePID adds software based overheating protection and a standby mode (currently activated after 30 minutes uptime).
+Besides a really precise temperature control CoffeePID adds software based overheating protection and a standby mode. The standby is activated 30 minutes after power on, the homescreen shows the remaining time. In standby you can wake up the machine with a button on the homescreen, which restarts the 30 minutes.
 
 ## Overview
 
@@ -58,6 +58,12 @@ To simplify the usage I created two QR codes you can use to connect to the Coffe
 The chart icon in the header opens a chart of the boiler temperature, the target temperature and the heater state. CoffeePID records a sample every 250 ms and keeps the last 10 minutes, the browser keeps up to 30 minutes while the page is open. You can pause the chart to read single values and download the recorded data as a csv file (also available at [http://coffeepid.local/history.csv](http://coffeepid.local/history.csv)).
 
 Be aware that the sensor measures the temperature of the boiler and not the temperature of the water at the coffee puck.
+
+## Using the command line
+
+If you prefer the command line, you can use the script "flash.sh" instead of the Arduino IDE (tested on macOS). It needs [arduino-cli](https://arduino.github.io/arduino-cli/) with the esp8266 platform and the libraries "Adafruit MAX31865 library" and "ArduinoJson" (version 6). The script compiles the sketch and transfers it together with the data-folder to a WEMOS D1 mini pro connected via USB. With "./flash.sh --backup" you can save the whole flash of the device to a file before.
+
+Disconnect the internal power supply of the CoffeePID from mains before you connect the USB cable! Be aware that the data-folder contains the "config.json", so the wifi settings and the target temperature of the device are reset.
 
 # Development
 

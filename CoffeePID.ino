@@ -41,7 +41,7 @@
 #define PT1000_RNOM     1000.0
 #define PT1000_RREF     4300.0
 
-// standby after 30 minutes
+// standby 30 minutes after power on or after the last wake up
 #define STANDBY_TIMEOUT 1800000
 
 // maximum age of the last valid temperature reading (in ms), the heater
@@ -65,6 +65,9 @@ Adafruit_MAX31865 ptThermo = Adafruit_MAX31865(maxCS, maxSDI, maxSDO, maxCLK);
 // internal state variables
 bool isHeating = false;
 bool isStandby = false;
+
+// start of the standby timer, set again on wake up
+unsigned long standby_timer_start = 0;
 
 // configuration values
 String global_preferred_wifi_mode;
@@ -194,6 +197,9 @@ void setup() {
   server.on("/ajax_set_settings", setConfig);
 
   server.on("/ajax_get_wifis", getWifis);
+
+  // wake up from standby
+  server.on("/ajax_set_standby", setStandby);
 
   // temp history, for the chart and as a csv download
   server.on("/ajax_get_history", getHistory);
@@ -330,9 +336,9 @@ void loop() {
   }
   
   // *******
-  // STANDBY - after STANDBY_TIMEOUT esp runtime (in ms)
+  // STANDBY - STANDBY_TIMEOUT (in ms) after power on or the last wake up
   // *******
-  if (!isStandby && millis() > STANDBY_TIMEOUT) {
+  if (!isStandby && millis() - standby_timer_start > STANDBY_TIMEOUT) {
     Serial.println("Maximum power on timer elapsed, machine going into standby.");
     
     goIntoStandBy();
@@ -471,7 +477,18 @@ void handleWebRequests() {
 // * AJAX ENDPOINTS *
 // ******************
 void getTemp() {
-  server.send(200, "text/plain", String(global_target_temp) + "|" + String(global_current_temp) + "|" + String(isHeating) + "|" + String(millis()) + "|" + String(isStandby));
+  server.send(200, "text/plain", String(global_target_temp) + "|" + String(global_current_temp) + "|" + String(isHeating) + "|" + String(millis()) + "|" + String(isStandby) + "|" + String(getStandbyRemaining()));
+}
+
+// "standby=false" ends the standby and restarts the standby timer
+void setStandby() {
+  if (server.arg("standby") == "false" && isStandby) {
+    Serial.println("Wake up from standby.");
+
+    wakeUpFromStandBy();
+  }
+
+  server.send(202);
 }
 
 void getConfig() {
@@ -635,6 +652,25 @@ void sendHistory(bool asCsv) {
 // **********
 // * HELPER *
 // **********
+// remaining time (in ms) until the machine goes into standby
+unsigned long getStandbyRemaining() {
+  unsigned long elapsed = millis() - standby_timer_start;
+
+  if (isStandby || elapsed >= STANDBY_TIMEOUT) return 0;
+
+  return STANDBY_TIMEOUT - elapsed;
+}
+
+void wakeUpFromStandBy() {
+  isStandby = false;
+
+  // restart the standby timer and let the control continue right away - if
+  // the standby was caused by a sensor fault that is still there, the next
+  // temp reading will send the machine back into standby
+  standby_timer_start = millis();
+  next_action_time = millis();
+}
+
 void goIntoStandBy() {
   isStandby = true;
 

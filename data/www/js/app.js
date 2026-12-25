@@ -254,6 +254,7 @@ function postSettings(section) {
 // *********************
 var espBootTime = null;
 var espStandBy = false;
+var espStandByTime = null;
 
 function updateHomeTemp() {
     $.ajax({
@@ -291,11 +292,14 @@ function updateHomeTemp() {
             // isStandBy
             var isStandBy = Boolean(Number(resultComponents[4]));
 
-            if (isStandBy != espStandBy) {
-                espStandBy = isStandBy;
+            espStandBy = isStandBy;
 
-                $('#standByLabel').prop('hidden', !espStandBy);
-            }
+            // the content is created again on every visit, so always set the state
+            $('#standByBox').prop('hidden', !espStandBy);
+
+            // remaining time until standby
+            espStandByTime = espStandBy ? null : new Date(Date.now() + Number(resultComponents[5]));
+            updateTimerLabel();
         },
         error: function() {
             // reset on error
@@ -306,8 +310,10 @@ function updateHomeTemp() {
 
             espBootTime = null;
             espStandBy = false;
+            espStandByTime = null;
 
-            $('#standByLabel').prop('hidden', true);
+            $('#standByBox').prop('hidden', true);
+            $('#standByCountdown').prop('hidden', true);
             $('#timerLabel').prop('hidden', true);
         }
     });
@@ -321,6 +327,32 @@ function updateTimerLabel() {
 
         $('#timerLabel').html(timerText);
     }
+
+    if (espStandByTime != null) {
+        var remainingTime = Math.max(0, espStandByTime - Date.now());
+
+        $('#standByCountdown').html('standby in ' + msToTime(remainingTime)).prop('hidden', false);
+    } else {
+        $('#standByCountdown').prop('hidden', true);
+    }
+}
+
+function wakeUp() {
+    $('#wakeUpButton').prop('disabled', true);
+
+    $.ajax({
+        type: 'POST',
+        url: '/ajax_set_standby',
+        data: 'standby=false',
+        timeout: 4000,
+        success: function() {
+            // show the new state right away
+            updateHomeTemp();
+        },
+        complete: function() {
+            $('#wakeUpButton').prop('disabled', false);
+        }
+    });
 }
 
 function msToTime(s) {
