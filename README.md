@@ -53,6 +53,14 @@ To simplify the usage I created two QR codes you can use to connect to the Coffe
 
 ![http://coffeepid.local](images/CoffeePID_frontend_qr_code.png)
 
+## Temperature chart
+
+The chart icon in the header opens a chart of the boiler temperature, the target temperature and the heater state. CoffeePID records a sample every 250 ms and keeps the last 10 minutes, the browser keeps up to 30 minutes while the page is open. You can pause the chart to read single values and download the recorded data as a csv file (also available at [http://coffeepid.local/history.csv](http://coffeepid.local/history.csv)).
+
+Be aware that the sensor measures the temperature of the boiler and not the temperature of the water at the coffee puck.
+
 # Development
 
-As the webserver is optimized to only deliver *.gz-compressed files you have to re-compress any file after you changed it. To make this more convenient I added a shell-script to the root of the project called "optimize.sh". It should work without any changes on Mac and Linux systems, as long as you have the used tools installed, like purgecss and uglifycss. Before executing the script you need to unpack the "app.html.gz" to "app.html" inside the "www"-folder.
+As the webserver is optimized to only deliver *.gz-compressed files you have to re-compress any file after you changed it. To make this more convenient I added a shell-script to the root of the project called "optimize.sh". It should work without any changes on Mac and Linux systems, as long as you have the used tools installed, like purgecss and uglifycss. Before executing the script you need to unpack the "app.html.gz" to "app.html" inside the "www"-folder and the "content.js.gz" to "content.js" inside the "js"-folder.
+
+The browser caches all files except the "app.html" for a year. If you change a css- or js-file, increase the version in its link inside the "app.html" (e.g. "js/app.min.js?v=3"), else the clients keep using the old file.

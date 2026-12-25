@@ -20,6 +20,9 @@
 #include <ESP8266WiFi.h>
 #include "wifinetwork.h"
 
+// temp history for the chart in the web interface
+#include "temphistory.h"
+
 // webserver component
 #include <ESP8266WebServer.h>
 
@@ -75,6 +78,11 @@ int current_history_index = 0;
 // loop control timestamps
 unsigned long measure_time = 0;
 unsigned long next_action_time = 0;
+
+// temp history - filled every HISTORY_INTERVAL ms, starting at the end of setup
+TempHistory tempHistory;
+unsigned long history_start_time = 0;
+unsigned long next_history_time = 0;
 
 // sensor watchdog - timestamp of the last valid temp reading
 unsigned long last_valid_temp_time = 0;
@@ -187,6 +195,10 @@ void setup() {
 
   server.on("/ajax_get_wifis", getWifis);
 
+  // temp history, for the chart and as a csv download
+  server.on("/ajax_get_history", getHistory);
+  server.on("/history.csv", getHistoryCsv);
+
   // all other routes and ressources
   server.onNotFound(handleWebRequests);
   
@@ -208,6 +220,10 @@ void setup() {
   Serial.println("********************************");
   Serial.println("* CoffeePID is up and running! *");
   Serial.println("********************************");
+
+  // start recording the temp history from now on
+  history_start_time = millis();
+  next_history_time = history_start_time;
 
   // boot time - this should be the last line in setup
   unsigned long bootTime = millis();
@@ -368,6 +384,17 @@ void loop() {
     }
   }
 
+  // *******
+  // HISTORY - record temp and heater state for the chart
+  // *******
+  // the loop catches up after a blocking call (e.g. a wifi scan), so the
+  // sequence number of a sample always tells the time it belongs to
+  while (millis() >= next_history_time) {
+    tempHistory.add(global_current_temp, hasFreshTemp, isHeating);
+
+    next_history_time += HISTORY_INTERVAL;
+  }
+
   // *********
   // FAST LOOP - executed with every loop cycle
   // *********
@@ -418,8 +445,13 @@ void handleWebRequests() {
   // this should be safe when we ensure that all files are gzipped
   dataFileName = dataFileName + ".gz";
 
-  // set cache header for all files
-  server.sendHeader("Cache-Control"," max-age=31536000");
+  // set cache header for all files, except for the html file - it references
+  // all other files, so a changed web interface would never reach the client
+  if (dataType == "text/html") {
+    server.sendHeader("Cache-Control", "no-cache");
+  } else {
+    server.sendHeader("Cache-Control"," max-age=31536000");
+  }
 
   File dataFile = LittleFS.open(dataFileName.c_str(), "r"); // Datei zum lesen öffnen
     
@@ -528,6 +560,76 @@ void getWifis() {
   jsonPayload += "]}";
 
   server.send(200, "text/json", jsonPayload);
+}
+
+// returns the samples starting at the sequence number given as "since",
+// one sample per line as "temp in 1/100 °C,heating" - the temp is empty
+// if there was no valid reading. The first line describes the response:
+// first seq|total samples|interval ms|start ms|uptime ms|target temp|heating|standby
+void getHistory() {
+  sendHistory(false);
+}
+
+// the whole history as a csv file
+void getHistoryCsv() {
+  sendHistory(true);
+}
+
+void sendHistory(bool asCsv) {
+  uint32_t total = tempHistory.total();
+  uint32_t since = tempHistory.first();
+
+  if (!asCsv && server.arg("since").length() > 0) {
+    uint32_t requested = strtoul(server.arg("since").c_str(), NULL, 10);
+
+    // an unknown sequence number (e.g. from before a reboot) gets everything
+    if (requested >= since && requested <= total) {
+      since = requested;
+    }
+  }
+
+  // the length is not known upfront, so the response is sent in chunks
+  server.sendHeader("Cache-Control", "no-store");
+  server.setContentLength(CONTENT_LENGTH_UNKNOWN);
+
+  String chunk;
+  chunk.reserve(1100);
+
+  if (asCsv) {
+    server.sendHeader("Content-Disposition", "attachment; filename=\"coffeepid-history.csv\"");
+    server.send(200, "text/csv", "");
+
+    chunk = "uptime_s,temp_c,heating\n";
+  } else {
+    server.send(200, "text/plain", "");
+
+    chunk = String(since) + "|" + String(total) + "|" + String(HISTORY_INTERVAL) + "|" + String(history_start_time) + "|" + String(millis()) + "|" + String(global_target_temp) + "|" + String(isHeating) + "|" + String(isStandby) + "\n";
+  }
+
+  for (uint32_t seq = since; seq < total; seq++) {
+    int16_t temp = tempHistory.tempAt(seq);
+
+    if (asCsv) {
+      chunk += String((history_start_time + seq * HISTORY_INTERVAL) / 1000.0, 2) + ",";
+      if (temp != HISTORY_NO_VALUE) chunk += String(temp / 100.0, 2);
+    } else {
+      if (temp != HISTORY_NO_VALUE) chunk += String(temp);
+    }
+
+    chunk += tempHistory.heatingAt(seq) ? ",1\n" : ",0\n";
+
+    if (chunk.length() > 1000) {
+      server.sendContent(chunk);
+      chunk = "";
+    }
+  }
+
+  if (chunk.length() > 0) {
+    server.sendContent(chunk);
+  }
+
+  // an empty chunk finishes the response
+  server.sendContent("");
 }
 
 // **********
