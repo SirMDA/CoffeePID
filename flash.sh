@@ -4,6 +4,8 @@
 #
 # Usage: ./flash.sh [serial port]
 #        ./flash.sh --compile-only
+#        ./flash.sh --wifi [host]            transfers via wifi instead of USB, the
+#                                            host defaults to coffeepid.local
 #        ./flash.sh --backup [serial port]   saves the whole flash of the device
 #                                            to a file, takes several minutes
 #
@@ -12,6 +14,12 @@
 #
 # ATTENTION: Disconnect the internal power supply of the CoffeePID from mains
 # before you connect the USB cable!
+#
+# Updates via wifi need a password. It is created on the first run and saved
+# to the file "ota_password.h", which is compiled into the sketch. So the first
+# transfer has to be done via USB. Keep this file, without it you need USB again.
+# An update via wifi only replaces the sketch and the files of the web interface,
+# the settings on the device stay untouched.
 #
 # The data-folder contains the config.json, so the wifi settings and the
 # target temperature on the device are reset to the values of that file.
@@ -60,6 +68,14 @@ if [ "$1" = "--backup" ]; then
   exit 0
 fi
 
+# the password for updates via wifi, see above
+if [ ! -f ota_password.h ]; then
+  echo "* creating ota_password.h with a new password for updates via wifi"
+  ( umask 077; printf '#define OTA_PASSWORD "%s"\n' "$(openssl rand -hex 16)" > ota_password.h )
+fi
+
+OTA_PASSWORD=$(sed -n 's/^#define OTA_PASSWORD "\(.*\)"$/\1/p' ota_password.h)
+
 echo "* compiling sketch"
 arduino-cli compile -b "$FQBN" --build-path "$BUILD_DIR" .
 
@@ -69,6 +85,30 @@ MKLITTLEFS=$(ls "$ESP_DIR"/tools/mklittlefs/*/mklittlefs | tail -1)
 
 if [ "$1" = "--compile-only" ]; then
   echo "* done, nothing transferred"
+  exit 0
+fi
+
+if [ "$1" = "--wifi" ]; then
+  HOST="${2:-coffeepid.local}"
+
+  if [ -z "$OTA_PASSWORD" ]; then
+    echo "X no password found in ota_password.h"
+    exit 1
+  fi
+
+  # the machine goes into standby with the first file and restarts after the sketch
+  echo "* transferring web interface to $HOST"
+  for FILE in $(cd data && find www -name '*.gz' | sort); do
+    echo "  $FILE"
+    curl --silent --show-error --fail --max-time 60 --output /dev/null \
+      --header "X-Update-Password: $OTA_PASSWORD" \
+      --form "file=@data/$FILE" "http://$HOST/ajax_upload_file?path=/$FILE"
+  done
+
+  echo "* transferring sketch to $HOST"
+  "$PYTHON" -I "$(dirname "$UPLOAD_PY")/espota.py" -i "$HOST" -p 8266 --auth="$OTA_PASSWORD" -r -f "$BUILD_DIR/CoffeePID.ino.bin"
+
+  echo "* done - the CoffeePID restarts now"
   exit 0
 fi
 

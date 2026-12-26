@@ -3,3 +3,4 @@
 
 build/
 backup-*.bin
+ota_password.h

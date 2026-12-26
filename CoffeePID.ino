@@ -29,6 +29,17 @@
 // mdns component
 #include <ESP8266mDNS.h>
 
+// updates via wifi - only available with a password, which is defined as
+// OTA_PASSWORD in the file "ota_password.h". This file is not part of the
+// repository, the script "flash.sh" creates it with a random password.
+#if __has_include("ota_password.h")
+#include "ota_password.h"
+#endif
+
+#ifdef OTA_PASSWORD
+#include <ArduinoOTA.h>
+#endif
+
 // JSON library
 #include <ArduinoJson.h>
 
@@ -201,6 +212,13 @@ void setup() {
   // wake up from standby
   server.on("/ajax_set_standby", setStandby);
 
+#ifdef OTA_PASSWORD
+  // update of a single file of the web interface, the password is sent as a header
+  server.collectHeaders("X-Update-Password");
+
+  server.on("/ajax_upload_file", HTTP_POST, uploadFileFinished, uploadFileChunk);
+#endif
+
   // temp history, for the chart and as a csv download
   server.on("/ajax_get_history", getHistory);
   server.on("/history.csv", getHistoryCsv);
@@ -214,6 +232,24 @@ void setup() {
 
   // add service to mDNS service discovery
   MDNS.addService("http", "tcp", 80);
+
+#ifdef OTA_PASSWORD
+  // update of the sketch via wifi, the heater stays off during the update
+  ArduinoOTA.setPassword(OTA_PASSWORD);
+  ArduinoOTA.onStart([]() {
+    Serial.println("Update via wifi started, machine going into standby.");
+
+    goIntoStandBy();
+  });
+  ArduinoOTA.onError([](ota_error_t error) {
+    Serial.println("Update via wifi failed, error " + String(error));
+  });
+
+  // mDNS is already running
+  ArduinoOTA.begin(false);
+
+  Serial.println("* update via wifi enabled");
+#endif
 
   // init relay pin
   pinMode(relayPin, OUTPUT);
@@ -247,7 +283,9 @@ void loop() {
 
   if (current_time >= measure_time) {
     // check and print any faults
-    uint8_t fault = ptThermo.readFault();
+    // only read the fault status - by default newer versions of the library
+    // run a fault detection cycle here, which is not made for this 2 wire setup
+    uint8_t fault = ptThermo.readFault(MAX31865_FAULT_NONE);
     if (fault) {
       // it seems switching the pump during heating may trigger voltage fault
       if (fault & MAX31865_FAULT_OVUV) {
@@ -409,6 +447,11 @@ void loop() {
   
   // update mdns
   MDNS.update();
+
+#ifdef OTA_PASSWORD
+  // handle updates via wifi
+  ArduinoOTA.handle();
+#endif
   
   // handle webserver requests
   server.handleClient();
@@ -648,6 +691,64 @@ void sendHistory(bool asCsv) {
   // an empty chunk finishes the response
   server.sendContent("");
 }
+
+#ifdef OTA_PASSWORD
+// ****************
+// * FILE UPLOAD  *
+// ****************
+// Replaces a single file of the web interface, the target is given as "path"
+// in the url (e.g. /ajax_upload_file?path=/www/js/app.min.js.gz). Only files
+// inside of /www can be written, so the configuration file is out of reach.
+File upload_file;
+bool upload_succeeded = false;
+
+void uploadFileChunk() {
+  HTTPUpload& upload = server.upload();
+
+  if (upload.status == UPLOAD_FILE_START) {
+    upload_succeeded = false;
+
+    String path = server.arg("path");
+
+    if (server.header("X-Update-Password") != OTA_PASSWORD || !path.startsWith("/www/") || path.indexOf("..") >= 0) {
+      return;
+    }
+
+    // writing to the flash blocks the loop, so the heater stays off meanwhile
+    if (!isStandby) {
+      Serial.println("File upload started, machine going into standby.");
+
+      goIntoStandBy();
+    }
+
+    LittleFS.begin();
+    upload_file = LittleFS.open(path, "w");
+  } else if (upload.status == UPLOAD_FILE_WRITE) {
+    if (upload_file) {
+      upload_file.write(upload.buf, upload.currentSize);
+    }
+  } else if (upload.status == UPLOAD_FILE_END) {
+    if (upload_file) {
+      upload_file.close();
+      upload_succeeded = true;
+    }
+  } else if (upload.status == UPLOAD_FILE_ABORTED) {
+    if (upload_file) {
+      upload_file.close();
+    }
+  }
+}
+
+void uploadFileFinished() {
+  if (upload_succeeded) {
+    upload_succeeded = false;
+
+    server.send(200, "text/plain", "ok");
+  } else {
+    server.send(403, "text/plain", "upload refused");
+  }
+}
+#endif
 
 // **********
 // * HELPER *

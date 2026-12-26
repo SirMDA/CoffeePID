@@ -63,6 +63,8 @@ Be aware that the sensor measures the temperature of the boiler and not the temp
 
 If you prefer the command line, you can use the script "flash.sh" instead of the Arduino IDE (tested on macOS). It needs [arduino-cli](https://arduino.github.io/arduino-cli/) with the esp8266 platform and the libraries "Adafruit MAX31865 library" and "ArduinoJson" (version 6). The script compiles the sketch and transfers it together with the data-folder to a WEMOS D1 mini pro connected via USB. With "./flash.sh --backup" you can save the whole flash of the device to a file before.
 
+After the first transfer via USB you can update the CoffeePID via wifi with "./flash.sh --wifi" (or "./flash.sh --wifi 192.168.4.1" if the name can't be resolved). This replaces the sketch and the files of the web interface, the settings on the device stay untouched. The machine goes into standby during the update and restarts afterwards. Updates via wifi are protected by a password: the script creates the file "ota_password.h" with a random password on its first run and compiles it into the sketch. This file is not part of the repository, keep it - without it you have to use USB again. If you compile with the Arduino IDE and want updates via wifi, create this file yourself with the line `#define OTA_PASSWORD "your password"`.
+
 Disconnect the internal power supply of the CoffeePID from mains before you connect the USB cable! Be aware that the data-folder contains the "config.json", so the wifi settings and the target temperature of the device are reset.
 
 # Development
