@@ -1,0 +1,6 @@
+boiler,idle_min,idle_max,brew_min,brew_max,after_brew_mean_dev,wake_peak,wake_time_s
+as measured,94.96,95.03,93.31,95.64,0.31,99.4,12
+heater 30% weaker,94.94,95.02,92.87,95.30,0.33,96.8,15
+heater 40% stronger,94.69,95.36,93.21,96.50,0.45,102.8,11
+30% slower,94.66,95.34,93.43,96.29,0.32,102.2,14
+20% faster,94.96,95.02,93.36,95.40,0.30,97.8,11

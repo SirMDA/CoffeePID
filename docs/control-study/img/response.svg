@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 420" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">
+<rect width="860" height="420" fill="#ffffff"/>
+<text x="62" y="26" font-size="16" font-weight="600" fill="#1f1f1f">Sensor after one second of full heater power (measured)</text>
+<line x1="62" y1="342.0" x2="836" y2="342.0" stroke="#e3e3e3" stroke-width="1"/>
+<text x="54" y="346.0" font-size="12" text-anchor="end" fill="#5c5c5c">0.0</text>
+<line x1="62" y1="268.0" x2="836" y2="268.0" stroke="#e3e3e3" stroke-width="1"/>
+<text x="54" y="272.0" font-size="12" text-anchor="end" fill="#5c5c5c">0.5</text>
+<line x1="62" y1="194.0" x2="836" y2="194.0" stroke="#e3e3e3" stroke-width="1"/>
+<text x="54" y="198.0" font-size="12" text-anchor="end" fill="#5c5c5c">1.0</text>
+<line x1="62" y1="120.0" x2="836" y2="120.0" stroke="#e3e3e3" stroke-width="1"/>
+<text x="54" y="124.0" font-size="12" text-anchor="end" fill="#5c5c5c">1.5</text>
+<line x1="62" y1="46.0" x2="836" y2="46.0" stroke="#e3e3e3" stroke-width="1"/>
+<text x="54" y="50.0" font-size="12" text-anchor="end" fill="#5c5c5c">2.0</text>
+<line x1="62.0" y1="342" x2="62.0" y2="347" stroke="#5c5c5c" stroke-width="1"/>
+<text x="62.0" y="362" font-size="12" text-anchor="middle" fill="#5c5c5c">0</text>
+<line x1="191.0" y1="342" x2="191.0" y2="347" stroke="#5c5c5c" stroke-width="1"/>
+<text x="191.0" y="362" font-size="12" text-anchor="middle" fill="#5c5c5c">10</text>
+<line x1="320.0" y1="342" x2="320.0" y2="347" stroke="#5c5c5c" stroke-width="1"/>
+<text x="320.0" y="362" font-size="12" text-anchor="middle" fill="#5c5c5c">20</text>
+<line x1="449.0" y1="342" x2="449.0" y2="347" stroke="#5c5c5c" stroke-width="1"/>
+<text x="449.0" y="362" font-size="12" text-anchor="middle" fill="#5c5c5c">30</text>
+<line x1="578.0" y1="342" x2="578.0" y2="347" stroke="#5c5c5c" stroke-width="1"/>
+<text x="578.0" y="362" font-size="12" text-anchor="middle" fill="#5c5c5c">40</text>
+<line x1="707.0" y1="342" x2="707.0" y2="347" stroke="#5c5c5c" stroke-width="1"/>
+<text x="707.0" y="362" font-size="12" text-anchor="middle" fill="#5c5c5c">50</text>
+<line x1="836.0" y1="342" x2="836.0" y2="347" stroke="#5c5c5c" stroke-width="1"/>
+<text x="836.0" y="362" font-size="12" text-anchor="middle" fill="#5c5c5c">60</text>
+<text x="449.0" y="382" font-size="12" text-anchor="middle" fill="#5c5c5c">seconds after the pulse</text>
+<text x="16" y="194.0" font-size="12" text-anchor="middle" fill="#5c5c5c" transform="rotate(-90 16 194.0)">°C</text>
+<clipPath id="plot"><rect x="62" y="46" width="774" height="296"/></clipPath>
+<path d="M62.0 342.0 L74.9 341.7 L87.8 340.8 L100.7 335.3 L113.6 321.0 L126.5 299.3 L139.4 273.1 L152.3 242.8 L165.2 214.5 L178.1 187.2 L191.0 161.5 L203.9 140.5 L216.8 125.2 L229.7 112.2 L242.6 102.9 L255.5 95.3 L268.4 91.7 L281.3 90.5 L294.2 90.8 L307.1 92.2 L320.0 95.3 L332.9 97.5 L345.8 101.8 L358.7 105.3 L371.6 111.4 L384.5 116.5 L397.4 121.1 L410.3 127.6 L423.2 134.2 L436.1 140.1 L449.0 146.4 L461.9 152.4 L474.8 154.3 L487.7 159.6 L500.6 164.4 L513.5 169.7 L526.4 174.8 L539.3 180.0 L552.2 183.4 L565.1 187.6 L578.0 193.0 L590.9 197.0 L603.8 201.4 L616.7 208.4 L629.6 214.2 L642.5 217.1 L655.4 221.2 L668.3 224.1 L681.2 226.9 L694.1 229.5 L707.0 231.1 L719.9 232.6 L732.8 234.4 L745.7 235.8 L758.6 238.2 L771.5 241.0 L784.4 242.9 L797.3 246.3 L810.2 248.2 L823.1 253.0 L836.0 257.7" fill="none" stroke="#0072B2" stroke-width="2" stroke-linejoin="round" clip-path="url(#plot)"/>
+<text x="307.1" y="78.6" font-size="12" fill="#1f1f1f">peak +1.7 °C after 17 s</text>
+<text x="629.6" y="201.4" font-size="12" fill="#1f1f1f">still falling, +0.6 °C after 60 s</text>
+<line x1="62" y1="406" x2="84" y2="406" stroke="#0072B2" stroke-width="2"/>
+<text x="90" y="410" font-size="12" fill="#1f1f1f">change of the sensor temperature</text>
+</svg>
