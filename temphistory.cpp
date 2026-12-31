@@ -9,7 +9,7 @@ void TempHistory::add(float temp, bool valid, bool isHeating) {
   }
 
   temps[count % HISTORY_SIZE] = value;
-  heating[count % HISTORY_SIZE] = isHeating ? 1 : 0;
+  flags[count % HISTORY_SIZE] = isHeating ? 1 : 0;
   count++;
 }
 
@@ -30,5 +30,6 @@ int16_t TempHistory::tempAt(uint32_t seq) const {
 bool TempHistory::heatingAt(uint32_t seq) const {
   if (seq < first() || seq >= count) return false;
 
-  return heating[seq % HISTORY_SIZE] == 1;
+  return (flags[seq % HISTORY_SIZE] & 1) != 0;
 }
+

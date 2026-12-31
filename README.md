@@ -41,7 +41,7 @@ As the project is based on the Arduino environment, you need to install some pre
 - ESP8266-extension to the Arduino IDE
 - LittleFS-extension to the Arduino IDE
 
-You should then be able to checkout this project and open the "CoffeePID.ino"-file in your Arduino IDE. Then if a compatible ESP8266-board is connected, you should be able to transfer the data-folder to the LittleFS area (Tools-menu: ESP8266 LittleFS Data Upload). And finally you just have to transfer the sketch to the ESP via the upload button in the Arduino IDE. On first startup the CoffeePID is starting its own wifi called "CoffeePID", the password is "coffeepid", you may take a look at the serial monitor to check for any issues. After connecting to this network the ESP can be reached via the url [http://coffeepid.local](http://coffeepid.local). You can change the wifi settings in the settings tab of the website.
+You should then be able to checkout this project and open the "CoffeePID.ino"-file in your Arduino IDE. Then if a compatible ESP8266-board is connected, you should be able to transfer the data-folder to the LittleFS area (Tools-menu: ESP8266 LittleFS Data Upload). And finally you just have to transfer the sketch to the ESP via the upload button in the Arduino IDE. If the configured wifi can't be reached within 20 seconds after power on, CoffeePID starts its own wifi until the next restart. On first startup the CoffeePID is starting its own wifi called "CoffeePID", the password is "coffeepid", you may take a look at the serial monitor to check for any issues. After connecting to this network the ESP can be reached via the url [http://coffeepid.local](http://coffeepid.local). You can change the wifi settings in the settings tab of the website.
 
 To simplify the usage I created two QR codes you can use to connect to the CoffeePID wifi and then visit its homepage. You can print them and place them somewhere close to your coffee machine for even quicker access to CoffeePID. If you change the accesspoint settings you obviously have to create your own QR code to connect.
 
@@ -52,6 +52,14 @@ To simplify the usage I created two QR codes you can use to connect to the Coffe
 ## QR Code to open the CoffeePID frontend
 
 ![http://coffeepid.local](images/CoffeePID_frontend_qr_code.png)
+
+## Temperature control
+
+The sensor sits on the outside of the boiler and overstates every heater pulse: one second of full power shows as +1.7 °C after 17 seconds, of which only +0.6 °C stay. A controller that only looks at the sensor value therefore keeps swinging. So CoffeePID runs a small model of the boiler along with the real one, corrects it with every reading (an observer) and calculates the heater power from the estimated state of heater, sensor position and water (see "heatercontrol.h" for the model and the parameters, they were fitted to recordings of a Gaggia Classic). The relay is switched in short pulses, so the heater delivers the calculated power. Far below the target the heater just runs at full power. How this controller was chosen, with the measurements and the comparison to other controllers, is described in [docs/temperature-control.md](docs/temperature-control.md).
+
+## Steam mode
+
+The steam button on the homescreen raises the target to the steam temperature (see settings) for up to 5 minutes, with the heater at full power below it. Leave the steam switch of the machine off for this, as the switch bypasses the relay of CoffeePID. The steam thermostat of the machine stays in the circuit, so the steam temperature has to be below its switching point - use the temperature chart while steaming with the switch of the machine to find it.
 
 ## Temperature chart
 

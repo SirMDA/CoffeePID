@@ -137,6 +137,7 @@ function initSettings() {
             $('#inputApPassword').val(responseData.wifi_ap_password);
 
             $('#inputTargetTemp').val(Number(responseData.target_temp));
+            $('#inputSteamTemp').val(Number(responseData.steam_temp));
         }
     });
 }
@@ -225,6 +226,7 @@ function postSettings(section) {
             break;
         case 'temp':
             dataString += 'target_temp=' + $('#inputTargetTemp').val();
+            dataString += '&steam_temp=' + $('#inputSteamTemp').val();
             break;
         case 'reboot':
             dataString += 'reboot=true';
@@ -255,6 +257,7 @@ function postSettings(section) {
 var espBootTime = null;
 var espStandBy = false;
 var espStandByTime = null;
+var espSteaming = false;
 
 function updateHomeTemp() {
     $.ajax({
@@ -297,6 +300,17 @@ function updateHomeTemp() {
             // the content is created again on every visit, so always set the state
             $('#standByBox').prop('hidden', !espStandBy);
 
+            // steam mode
+            espSteaming = Boolean(Number(resultComponents[6]));
+
+            $('#steamBox').prop('hidden', espStandBy);
+            $('#steamButton').html(espSteaming ? 'Stop steam' : 'Steam');
+            $('#steamInfo').prop('hidden', !espSteaming);
+
+            if (espSteaming) {
+                $('#steamInfo').html('Steam mode &middot; target ' + Number(resultComponents[8]).toFixed(0) + ' &deg;C &middot; ' + msToTime(Number(resultComponents[7])) + ' left');
+            }
+
             // remaining time until standby
             espStandByTime = espStandBy ? null : new Date(Date.now() + Number(resultComponents[5]));
             updateTimerLabel();
@@ -314,6 +328,7 @@ function updateHomeTemp() {
 
             $('#standByBox').prop('hidden', true);
             $('#standByCountdown').prop('hidden', true);
+            $('#steamBox').prop('hidden', true);
             $('#timerLabel').prop('hidden', true);
         }
     });
@@ -335,6 +350,24 @@ function updateTimerLabel() {
     } else {
         $('#standByCountdown').prop('hidden', true);
     }
+}
+
+function toggleSteam() {
+    $('#steamButton').prop('disabled', true);
+
+    $.ajax({
+        type: 'POST',
+        url: '/ajax_set_steam',
+        data: 'steam=' + (espSteaming ? 'false' : 'true'),
+        timeout: 4000,
+        success: function() {
+            // show the new state right away
+            updateHomeTemp();
+        },
+        complete: function() {
+            $('#steamButton').prop('disabled', false);
+        }
+    });
 }
 
 function wakeUp() {
@@ -542,7 +575,7 @@ function getChartView(canvas) {
         left: 40,
         right: width - 12,
         top: 10,
-        bottom: height - 40,
+        bottom: height - 50,
         count: count,
         startSeq: endSeq - count,
         endSeq: endSeq
@@ -680,24 +713,27 @@ function drawChart() {
         context.fillText(label, tickX, view.height - 6);
     }
 
-    // heater lane below the plot
+    // lane below the plot: heater state
     var laneTop = view.bottom + 8;
+    var lanes = [{ valueAt: view.heatAt, color: CHART_COLORS.heat, top: laneTop }];
 
-    context.fillStyle = CHART_COLORS.grid;
-    context.fillRect(view.left, laneTop, view.right - view.left, 6);
-    context.fillStyle = CHART_COLORS.heat;
+    for (var lane = 0; lane < lanes.length; lane++) {
+        context.fillStyle = CHART_COLORS.grid;
+        context.fillRect(view.left, lanes[lane].top, view.right - view.left, 6);
+        context.fillStyle = lanes[lane].color;
 
-    var runStart = null;
+        var runStart = null;
 
-    for (var heatSeq = Math.max(view.startSeq, chartData.base); heatSeq <= view.endSeq; heatSeq++) {
-        var isOn = heatSeq < view.endSeq && view.heatAt(heatSeq) === 1;
+        for (var laneSeq = Math.max(view.startSeq, chartData.base); laneSeq <= view.endSeq; laneSeq++) {
+            var isOn = laneSeq < view.endSeq && lanes[lane].valueAt(laneSeq) === 1;
 
-        if (isOn && runStart === null) runStart = heatSeq;
+            if (isOn && runStart === null) runStart = laneSeq;
 
-        if (!isOn && runStart !== null) {
-            var runLeft = view.xOf(runStart);
-            context.fillRect(runLeft, laneTop, Math.max(1, view.xOf(heatSeq) - runLeft), 6);
-            runStart = null;
+            if (!isOn && runStart !== null) {
+                var runLeft = view.xOf(runStart);
+                context.fillRect(runLeft, lanes[lane].top, Math.max(1, view.xOf(laneSeq) - runLeft), 6);
+                runStart = null;
+            }
         }
     }
 

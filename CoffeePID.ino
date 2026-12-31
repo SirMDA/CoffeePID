@@ -23,6 +23,9 @@
 // temp history for the chart in the web interface
 #include "temphistory.h"
 
+// temperature control
+#include "heatercontrol.h"
+
 // webserver component
 #include <ESP8266WebServer.h>
 
@@ -59,6 +62,14 @@
 // stays off as long as there is no reading younger than this
 #define SENSOR_TIMEOUT  1000
 
+// the steam mode ends itself after 5 minutes
+#define STEAM_TIMEOUT   300000
+
+// allowed range and default of the steam temperature (in °C)
+#define STEAM_TEMP_MIN      110
+#define STEAM_TEMP_MAX      150
+#define STEAM_TEMP_DEFAULT  130
+
 // declare webserver instance
 ESP8266WebServer server(80);
 
@@ -76,6 +87,11 @@ Adafruit_MAX31865 ptThermo = Adafruit_MAX31865(maxCS, maxSDI, maxSDO, maxCLK);
 // internal state variables
 bool isHeating = false;
 bool isStandby = false;
+bool isSteaming = false;
+bool isOverTemp = false;
+
+// start of the steam mode
+unsigned long steam_start_time = 0;
 
 // start of the standby timer, set again on wake up
 unsigned long standby_timer_start = 0;
@@ -83,15 +99,13 @@ unsigned long standby_timer_start = 0;
 // configuration values
 String global_preferred_wifi_mode;
 String global_wifi_client_ssid, global_wifi_client_password, global_wifi_ap_ssid, global_wifi_ap_password;
-float global_target_temp, global_current_temp;
+float global_target_temp, global_steam_temp, global_current_temp;
 
-// temp history buffer
-float temp_history[5];
-int current_history_index = 0;
+// temperature control - see heatercontrol.h for the parameters
+HeaterControl heaterControl;
 
 // loop control timestamps
 unsigned long measure_time = 0;
-unsigned long next_action_time = 0;
 
 // temp history - filled every HISTORY_INTERVAL ms, starting at the end of setup
 TempHistory tempHistory;
@@ -123,6 +137,10 @@ void setup() {
   Serial.println("  WiFi Client | SSID: " + global_wifi_client_ssid + " | Length: " + global_wifi_client_ssid.length());
   Serial.println("  Password: " + global_wifi_client_password + " | Length: " + global_wifi_client_password.length());
   Serial.println("  Brewing Temp: " + String(global_target_temp));
+  Serial.println("  Steam Temp: " + String(global_steam_temp));
+
+  // try to connect to the configured wifi
+  bool isConnected = false;
 
   if (global_preferred_wifi_mode == "client") {
     if (global_wifi_client_ssid.length() > 0 && global_wifi_client_password.length() > 0) {
@@ -130,61 +148,51 @@ void setup() {
       WiFi.mode(WIFI_STA);
       WiFi.begin(global_wifi_client_ssid, global_wifi_client_password);
       Serial.print("* Connecting to \"" + global_wifi_client_ssid + "\" ");
-  
-      int waitCounter = 0;
-  
-      while (WiFi.status() != WL_CONNECTED) {
-        // ~20 seconds later -> maybe the credentials are wrong, lets delete them
-        if (waitCounter == 40) {
-          Serial.println("X Could not connect using given credentials");
-          Serial.println("X Resetting values and restarting in accesspoint mode...");
 
-          // reset wifi client config
-          global_preferred_wifi_mode = "ap";
-          global_wifi_client_ssid = "";
-          global_wifi_client_password = "";
-          writeConfig();
-          
-          // be sure everything is written and now reboot
-          delay(500);
-          ESP.restart();
-        }
-  
+      // wait for ~20 seconds
+      int waitCounter = 0;
+
+      while (WiFi.status() != WL_CONNECTED && waitCounter < 40) {
         // this yields for 500ms, more than enough for the wifi to work
         delay(500);
-        
+
         Serial.print(".");
         waitCounter++;
       }
-    
-      Serial.println(" Connected (IP: " + WiFi.localIP().toString() + ")");
+
+      isConnected = WiFi.status() == WL_CONNECTED;
+
+      if (isConnected) {
+        Serial.println(" Connected (IP: " + WiFi.localIP().toString() + ")");
+      } else {
+        // The wifi may just be out of reach at the moment (the reception inside
+        // the machine is poor), so the credentials are kept. The accesspoint is
+        // started for now and the connection is tried again on the next start.
+        Serial.println();
+        Serial.println("X Could not connect, starting accesspoint until the next restart");
+
+        WiFi.disconnect();
+      }
     } else {
-      // reset wifi mode
-      Serial.println("X Invalid credentials");
-      Serial.println("X Resetting values and restarting in accesspoint mode...");
-      
-      global_wifi_client_ssid = "";
-      global_wifi_client_password = "";
-      global_preferred_wifi_mode = "ap";
-      writeConfig();
+      // incomplete credentials, switch to accesspoint mode
+      Serial.println("X Invalid credentials, switching to accesspoint mode");
 
-      // be sure everything is written and now reboot
-      delay(500);
-      ESP.restart();
-    }
-  } else {
-    // set default values
-    if (global_preferred_wifi_mode != "ap") {
       global_preferred_wifi_mode = "ap";
       writeConfig();
     }
+  } else if (global_preferred_wifi_mode != "ap") {
+    // set default value
+    global_preferred_wifi_mode = "ap";
+    writeConfig();
+  }
 
+  if (!isConnected) {
     if (global_wifi_ap_ssid.length() == 0) {
       global_wifi_ap_ssid = "CoffeePID";
       global_wifi_ap_password = "coffeepid";
       writeConfig();
     }
-    
+
     // access point mode
     WiFi.mode(WIFI_AP_STA);
     WiFi.softAP(global_wifi_ap_ssid, global_wifi_ap_password);
@@ -204,6 +212,7 @@ void setup() {
 
   // register ajax endpoints
   server.on("/ajax_get_temp", getTemp);
+  server.on("/ajax_get_control", getControl);
   server.on("/ajax_get_settings", getConfig);
   server.on("/ajax_set_settings", setConfig);
 
@@ -211,6 +220,9 @@ void setup() {
 
   // wake up from standby
   server.on("/ajax_set_standby", setStandby);
+
+  // start and stop the steam mode
+  server.on("/ajax_set_steam", setSteam);
 
 #ifdef OTA_PASSWORD
   // update of a single file of the web interface, the password is sent as a header
@@ -321,18 +333,15 @@ void loop() {
       // get temperature
       global_current_temp = ptThermo.temperature(PT1000_RNOM, PT1000_RREF);
 
-      if (hasFreshTemp) {
-        // save value in "ring buffer"
-        temp_history[current_history_index] = global_current_temp;
-        current_history_index = current_history_index + 1;
-        current_history_index = current_history_index % 5;
-      } else {
-        // first reading after boot or a sensor outage, the old history
-        // would give a wrong incline, so restart it with the current value
-        for (int i = 0; i < 5; i++) {
-          temp_history[i] = global_current_temp;
-        }
+      if (!hasFreshTemp) {
+        // first reading after boot or a sensor outage, start over
+        heaterControl.reset();
       }
+
+      unsigned long reading_time = millis();
+
+      // calculate the heater power
+      heaterControl.update(global_current_temp, getActiveTarget(), reading_time, isSteaming);
 
       last_valid_temp_time = millis();
       hasFreshTemp = true;
@@ -354,78 +363,56 @@ void loop() {
 
     Serial.println("No valid temperature reading, heater locked.");
 
-    if (isHeating) {
-      isHeating = false;
-      digitalWrite(relayPin, LOW);
-
-      next_action_time = millis() + 5000;
-    }
+    heaterControl.reset();
   }
 
   // **********************
-  // OVERHEATING PROTECTION - don't heat past target temp + 3°C or 130°C
-  // **********************
-  if ((global_current_temp > 130 || global_current_temp > (global_target_temp + 3.0)) && isHeating) {
-    isHeating = false;
-    digitalWrite(relayPin, LOW);
+  // OVERHEATING PROTECTION - don't heat past target temp + 3°C or 130°C,
+  // ********************** in steam mode steam temp + 8°C or 155°C
+  bool wasOverTemp = isOverTemp;
 
+  if (isSteaming) {
+    isOverTemp = global_current_temp > 155 || global_current_temp > (global_steam_temp + 8.0);
+  } else {
+    isOverTemp = global_current_temp > 130 || global_current_temp > (global_target_temp + 3.0);
+  }
+
+  if (isOverTemp && !wasOverTemp && isHeating) {
     Serial.println("Over temperature protection active");
-    next_action_time = millis() + 5000;
   }
-  
+
   // *******
   // STANDBY - STANDBY_TIMEOUT (in ms) after power on or the last wake up
   // *******
   if (!isStandby && millis() - standby_timer_start > STANDBY_TIMEOUT) {
     Serial.println("Maximum power on timer elapsed, machine going into standby.");
-    
+
     goIntoStandBy();
   }
 
+  // *****
+  // STEAM - ends itself after STEAM_TIMEOUT (in ms)
+  // *****
+  if (isSteaming && millis() - steam_start_time > STEAM_TIMEOUT) {
+    Serial.println("Steam timer elapsed, back to brewing temperature.");
+
+    setSteamMode(false);
+  }
+
   // *******
-  // CONTROL
+  // CONTROL - switch the heater according to the calculated heater power
   // *******
-  if (hasFreshTemp && millis() > next_action_time) {
-    // get temp incline from buffer
-    float oldest_history_value, latest_history_value; 
+  // the heater is only switched on with a recent valid temperature (sensor
+  // watchdog), below the temperature limits and not in standby
+  bool shouldHeat = false;
 
-    if (current_history_index == 0) {
-      latest_history_value = temp_history[4];
-    } else {
-      latest_history_value = temp_history[current_history_index - 1];
-    }
+  if (hasFreshTemp && !isOverTemp && !isStandby) {
+    shouldHeat = heaterControl.drive(isHeating, millis());
+  }
 
-    oldest_history_value = temp_history[current_history_index];
-
-    float delta_temp = latest_history_value - oldest_history_value;
-
-    // finally control the heater
-    if (isHeating) {
-      isHeating = false;
-      digitalWrite(relayPin, LOW);
-
-      // Serial.println(String(global_current_temp) + "°C, switching off");
-
-      // calculate relaxation time 
-      int relaxationTime = 5000 + delta_temp * 1000;
-      
-      next_action_time = millis() + relaxationTime;
-    } else {
-      float heating_start_delta = global_target_temp - global_current_temp;
-      double heating_duration = heating_start_delta * 1100 + delta_temp * -9000;
-
-      // Serial.println("heating for " + String(heating_duration) + " ms");
-
-      // skip heating if duration is negative or too short
-      if (heating_duration > 150) {              
-        isHeating = true;
-        digitalWrite(relayPin, HIGH);
-        
-        next_action_time = millis() + heating_duration; 
-      } else {
-        // just don't set the next action time and check again in next loop
-      }
-    }
+  if (shouldHeat != isHeating) {
+    isHeating = shouldHeat;
+    digitalWrite(relayPin, isHeating ? HIGH : LOW);
   }
 
   // *******
@@ -519,8 +506,27 @@ void handleWebRequests() {
 // ******************
 // * AJAX ENDPOINTS *
 // ******************
+// the inner values of the temperature control, to check and tune it:
+// uptime ms|temp|heater power|estimated load|estimated heater|sensor|water temp
+void getControl() {
+  server.send(200, "text/plain", String(millis()) + "|" + String(global_current_temp) + "|" + String(heaterControl.power(), 3) + "|" + String(heaterControl.load(), 4)
+    + "|" + String(heaterControl.estimate(0)) + "|" + String(heaterControl.estimate(1)) + "|" + String(heaterControl.estimate(2)));
+}
+
 void getTemp() {
-  server.send(200, "text/plain", String(global_target_temp) + "|" + String(global_current_temp) + "|" + String(isHeating) + "|" + String(millis()) + "|" + String(isStandby) + "|" + String(getStandbyRemaining()));
+  server.send(200, "text/plain", String(global_target_temp) + "|" + String(global_current_temp) + "|" + String(isHeating) + "|" + String(millis()) + "|" + String(isStandby) + "|" + String(getStandbyRemaining())
+    + "|" + String(isSteaming) + "|" + String(getSteamRemaining()) + "|" + String(global_steam_temp) + "|" + String((int) (heaterControl.power() * 100)));
+}
+
+// "steam=true" starts the steam mode, "steam=false" ends it
+void setSteam() {
+  if (server.arg("steam") == "true" && !isStandby) {
+    setSteamMode(true);
+  } else if (server.arg("steam") == "false") {
+    setSteamMode(false);
+  }
+
+  server.send(202);
 }
 
 // "standby=false" ends the standby and restarts the standby timer
@@ -535,7 +541,7 @@ void setStandby() {
 }
 
 void getConfig() {
-  server.send(200, "text/json", "{ \"preferred_wifi_mode\": \"" + String(global_preferred_wifi_mode) + "\", \"wifi_ap_ssid\": \"" + String(global_wifi_ap_ssid) + "\", \"wifi_ap_password\": \"" + String(global_wifi_ap_password) + "\", \"wifi_client_ssid\": \"" + String(global_wifi_client_ssid) + "\", \"target_temp\": \"" + String(global_target_temp) + "\" }");
+  server.send(200, "text/json", "{ \"preferred_wifi_mode\": \"" + String(global_preferred_wifi_mode) + "\", \"wifi_ap_ssid\": \"" + String(global_wifi_ap_ssid) + "\", \"wifi_ap_password\": \"" + String(global_wifi_ap_password) + "\", \"wifi_client_ssid\": \"" + String(global_wifi_client_ssid) + "\", \"target_temp\": \"" + String(global_target_temp) + "\", \"steam_temp\": \"" + String(global_steam_temp) + "\" }");
 }
 
 void setConfig() {
@@ -578,6 +584,11 @@ void setConfig() {
   String target_temp = server.arg("target_temp");
   if (target_temp.length() > 0) {
     global_target_temp = target_temp.toFloat();
+  }
+
+  String steam_temp = server.arg("steam_temp");
+  if (steam_temp.length() > 0) {
+    global_steam_temp = constrain(steam_temp.toFloat(), STEAM_TEMP_MIN, STEAM_TEMP_MAX);
   }
 
   writeConfig();
@@ -625,7 +636,7 @@ void getWifis() {
 // returns the samples starting at the sequence number given as "since",
 // one sample per line as "temp in 1/100 °C,heating" - the temp is empty
 // if there was no valid reading. The first line describes the response:
-// first seq|total samples|interval ms|start ms|uptime ms|target temp|heating|standby
+// first seq|total samples|interval ms|start ms|uptime ms|active target temp|heating|standby
 void getHistory() {
   sendHistory(false);
 }
@@ -663,7 +674,7 @@ void sendHistory(bool asCsv) {
   } else {
     server.send(200, "text/plain", "");
 
-    chunk = String(since) + "|" + String(total) + "|" + String(HISTORY_INTERVAL) + "|" + String(history_start_time) + "|" + String(millis()) + "|" + String(global_target_temp) + "|" + String(isHeating) + "|" + String(isStandby) + "\n";
+    chunk = String(since) + "|" + String(total) + "|" + String(HISTORY_INTERVAL) + "|" + String(history_start_time) + "|" + String(millis()) + "|" + String(getActiveTarget()) + "|" + String(isHeating) + "|" + String(isStandby) + "\n";
   }
 
   for (uint32_t seq = since; seq < total; seq++) {
@@ -765,26 +776,55 @@ unsigned long getStandbyRemaining() {
 void wakeUpFromStandBy() {
   isStandby = false;
 
-  // restart the standby timer and let the control continue right away - if
-  // the standby was caused by a sensor fault that is still there, the next
-  // temp reading will send the machine back into standby
+  // restart the standby timer - if the standby was caused by a sensor fault
+  // that is still there, the next temp reading will send the machine back
+  // into standby
   standby_timer_start = millis();
-  next_action_time = millis();
+
+  heaterControl.reset();
 }
 
 void goIntoStandBy() {
   isStandby = true;
+  isSteaming = false;
 
+  // stop heating at all
   if (isHeating) {
     isHeating = false;
     digitalWrite(relayPin, LOW);
   }
 
-  // stop heating at all
-  next_action_time = ULONG_MAX;
+  heaterControl.reset();
+}
+
+// the temperature the heater is currently controlled to
+float getActiveTarget() {
+  return isSteaming ? global_steam_temp : global_target_temp;
+}
+
+void setSteamMode(bool isActive) {
+  if (isActive == isSteaming) return;
+
+  isSteaming = isActive;
+  steam_start_time = millis();
+
+  // start over, the integral part belongs to the old target
+  heaterControl.reset();
+}
+
+// remaining time (in ms) until the steam mode ends itself
+unsigned long getSteamRemaining() {
+  unsigned long elapsed = millis() - steam_start_time;
+
+  if (!isSteaming || elapsed >= STEAM_TIMEOUT) return 0;
+
+  return STEAM_TIMEOUT - elapsed;
 }
 
 void readConfig() {
+  // default for configurations written by older versions
+  global_steam_temp = STEAM_TEMP_DEFAULT;
+
   LittleFS.begin();
 
   if (LittleFS.exists("/config.json")) {
@@ -801,6 +841,11 @@ void readConfig() {
     global_wifi_ap_ssid = (const char *) doc["wifi_ap_ssid"];
     global_wifi_ap_password = (const char *) doc["wifi_ap_password"];
     global_target_temp = (float) doc["target_temp"];
+    global_steam_temp = (float) doc["steam_temp"];
+
+    if (global_steam_temp < STEAM_TEMP_MIN || global_steam_temp > STEAM_TEMP_MAX) {
+      global_steam_temp = STEAM_TEMP_DEFAULT;
+    }
   }
 }
 
@@ -812,6 +857,7 @@ void writeConfig() {
   doc["wifi_ap_ssid"] = global_wifi_ap_ssid;
   doc["wifi_ap_password"] = global_wifi_ap_password;
   doc["target_temp"] = global_target_temp;
+  doc["steam_temp"] = global_steam_temp;
 
   LittleFS.begin();
 

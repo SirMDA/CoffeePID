@@ -35,7 +35,8 @@ class TempHistory {
 
     private:
         int16_t temps[HISTORY_SIZE];
-        uint8_t heating[HISTORY_SIZE];
+        // bit 0: heating
+        uint8_t flags[HISTORY_SIZE];
         uint32_t count = 0;
 };
 
