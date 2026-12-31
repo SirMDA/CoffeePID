@@ -132,7 +132,7 @@ Reading the results:
 - **Prediction with load estimate** has the smallest dip, but assumes that the load of a brew continues. When the pump stops, the heat already on its way overshoots to almost 97 °C.
 - **The observer based controller** is the most even: calm on all boilers, no overshoot after standby, a slightly smaller dip than PID and the calmest recovery. Its price is a slower wake up (36 instead of 12 seconds to 94.5 °C).
 
-The complete tables are in [`control-study/results/`](control-study/results/).
+The complete tables for all controllers and boilers are written to `control-study/results/` by the script below.
 
 ### Results on the machine
 
@@ -224,7 +224,7 @@ Needs a C++17 compiler and python3 (standard library only):
 docs/control-study/sim/run.sh
 ```
 
-The script estimates the response from the recordings, extracts the load of the brew, builds the simulation once per controller, writes the tables and time series to `control-study/results/` and draws the figures to `control-study/img/`.
+The script estimates the response from the recordings, extracts the load of the brew, builds the simulation once per controller, writes the tables and time series to `control-study/results/` (not part of the repository) and draws the figures to `control-study/img/`.
 
 | Path | Content |
 |---|---|

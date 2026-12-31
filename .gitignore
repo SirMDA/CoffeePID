@@ -4,3 +4,7 @@
 build/
 backup-*.bin
 ota_password.h
+# written by docs/control-study/sim/run.sh
+docs/control-study/results/
+docs/control-study/sim/response.txt
+docs/control-study/sim/brewload.txt
