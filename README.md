@@ -6,6 +6,24 @@ An ESP8266 / Arduino based "PID" controller for your coffee machine controlled v
 
 Besides a really precise temperature control CoffeePID adds software based overheating protection and a standby mode. The standby is activated 30 minutes after power on, the homescreen shows the remaining time. In standby you can wake up the machine with a button on the homescreen, which restarts the 30 minutes.
 
+## Features
+
+| Homescreen | Standby and wake up | Steam mode |
+|---|---|---|
+| <img src="images/CoffeePID_home.png" alt="Homescreen with the temperature, the steam button and the time until standby" width="260"> | <img src="images/CoffeePID_standby.png" alt="Homescreen in standby with the wake up button" width="260"> | <img src="images/CoffeePID_steam.png" alt="Homescreen in steam mode with target temperature and remaining time" width="260"> |
+| Temperature, heater state (red dot while heating) and the time until standby | After 30 minutes the heater is switched off, one tap wakes the machine up again | Raises the target for up to 5 minutes, see [Steam mode](#steam-mode) |
+
+| Temperature chart | Settings |
+|---|---|
+| <img src="images/CoffeePID_chart.png" alt="Temperature chart of a brew with the heater state below" width="260"> | <img src="images/CoffeePID_settings.png" alt="Settings with the brewing and the steam temperature" width="260"> |
+| The last 10 minutes with the heater state and a CSV export, here a brew. See [Temperature chart](#temperature-chart) | Brewing and steam temperature, wifi |
+
+Further features without a screen of their own:
+
+- [temperature control](#temperature-control) with a model of the boiler, described in detail in [docs/temperature-control.md](docs/temperature-control.md)
+- the heater is locked when temperature readings stay away or the temperature gets too high
+- [updates via wifi](#using-the-command-line)
+
 ## Overview
 
 There are already a lot of similar projects out there, but the main difference(s) of CoffeePID are:
