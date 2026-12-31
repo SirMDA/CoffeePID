@@ -16,7 +16,7 @@ Besides a really precise temperature control CoffeePID adds software based overh
 | Temperature chart | Settings |
 |---|---|
 | <img src="images/CoffeePID_chart.png" alt="Temperature chart of a brew with the heater state below" width="260"> | <img src="images/CoffeePID_settings.png" alt="Settings with the brewing and the steam temperature" width="260"> |
-| The last 10 minutes with the heater state and a CSV export, here a brew. See [Temperature chart](#temperature-chart) | Brewing and steam temperature, wifi |
+| The last 10 minutes with the heater state and a CSV export, here a heat up from 58 °C. See [Temperature chart](#temperature-chart) | Brewing and steam temperature, wifi |
 
 Further features without a screen of their own:
 
